@@ -307,6 +307,38 @@ void ds_evict_switches(stbl_model *m) {
         fprintf(stderr, "stbl: evict long: after %d positions, tail %d, time constant %g\n", m->ev_long, m->ev_long_tail, m->ev_long_half);
 }
 
+// STBL_DS_ABLATE=<Lucid edit .npz> (ablate.h): read, checked against the model's layers and width, its basis uploaded; one line
+// says what is edited. A file that does not fit stops the load with the reason.
+void ds_ablate_load(stbl_model *m) {
+    const char *path = getenv("STBL_DS_ABLATE");
+    if (!path || !path[0]) return;
+    const Cfg &c = m->c;
+    float alpha = 1.f;
+    if (const char *al = getenv("STBL_DS_ABLATE_ALPHA"); al && al[0]) {
+        char *end = nullptr;
+        alpha = strtof(al, &end);
+        if (end == al || *end || !std::isfinite(alpha) || alpha < 0.f)
+            throw std::runtime_error(std::string("STBL_DS_ABLATE_ALPHA=") + al + ": a number of 0 or more expected");
+    }
+    DsAblateEdit e;
+    std::string why;
+    if (!ds_ablate_read(path, c.layers, c.dim, alpha, e, why)) throw std::runtime_error(std::string("STBL_DS_ABLATE=") + path + ": " + why);
+    DsState *s = ds_of(m);
+    CK(cudaMalloc(&s->abl_q, e.q.size() * sizeof(float)));
+    CK(cudaMemcpy(s->abl_q, e.q.data(), e.q.size() * sizeof(float), cudaMemcpyHostToDevice));
+    s->abl_k = e.k, s->abl_per_layer = e.per_layer, s->abl_attn = e.attn, s->abl_shexp = e.shexp;
+    static_cast<DsRecipe *>(m->recipe.get())->ablate_on = true;  // no split prefill (DsRecipe::pf_split)
+    int na = 0, ns = 0;
+    float ma = 0.f, ms = 0.f;
+    for (int l = 0; l < c.layers; l++) {
+        na += e.attn[l] != 0.f, ns += e.shexp[l] != 0.f;
+        ma = std::max(ma, std::fabs(e.attn[l])), ms = std::max(ms, std::fabs(e.shexp[l]));
+    }
+    fprintf(stderr, "stbl: STBL_DS_ABLATE %s: rank %d%s, attn.wo_b on %d layers (strength up to %.3f), the shared expert on %d "
+            "(up to %.3f), alpha %g, fingerprint %016llx; the routed experts, DSpark and Engram not edited; no split prefill\n", path, e.k,
+            e.per_layer ? " (a basis per layer)" : "", na, ma, ns, ms, alpha, (unsigned long long)e.fingerprint);
+}
+
 void DsRecipe::load(stbl_model *m, const CkptMeta &g, LoadStep step) {
     const Cfg &c = m->c;
     const size_t n = (size_t)c.hc * c.dim, qd = (size_t)c.scratch, NP = kMaxPos;
@@ -372,6 +404,7 @@ void DsRecipe::load(stbl_model *m, const CkptMeta &g, LoadStep step) {
         }
         ds_of(m)->xq2 = dalloc(NP * ds_of(c)->q_rank);
         ds_of(m)->pre_mix0 = ds_of(m)->pre_mix, ds_of(m)->h0 = m->h;
+        ds_ablate_load(m);  // STBL_DS_ABLATE (unset: nothing)
         break;
     case LoadStep::kLookahead:  // STBL_LENS (default on): the lens's buffers
         if (const char *ln = getenv("STBL_LENS"); ln && ln[0]) ds_of(m)->lens = atoi(ln) != 0;

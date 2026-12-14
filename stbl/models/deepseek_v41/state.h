@@ -150,6 +150,12 @@ struct DsState : RecipeState {
     int *sp_picks = nullptr;
     std::vector<std::vector<char>> cand = std::vector<std::vector<char>>(kMaxPos);  // per position
     DsPf pf;  // the layer-wise prefill's buffers of the dense part
+    // STBL_DS_ABLATE (ablate.h; default off): the edit's basis on the device ([dim][k], or [layers][dim][k] with abl_per_layer)
+    // and per main layer its strengths on attn.wo_b's and the shared expert's outputs; abl_q null when off
+    float *abl_q = nullptr;
+    int abl_k = 0;
+    bool abl_per_layer = false;
+    std::vector<float> abl_attn, abl_shexp;
     DsVisionCfg vis_cfg;          // vision_config from config.json (enabled when present and STBL_VISION != 0)
     DsVision *vision = nullptr;   // lazily created on first stbl_dsv_encode (or eager if STBL_VISION=1)
 };

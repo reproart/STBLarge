@@ -2,6 +2,7 @@
 // had among the core's before the parts existed.
 #if STBL_MODEL_PART == STBL_PART_GLOBAL
 #include "vision_cuda.h"
+#include "ablate.h"
 #elif STBL_MODEL_PART == STBL_PART_TYPES
 #include "state.h"
 #elif STBL_MODEL_PART == STBL_PART_ACCESS

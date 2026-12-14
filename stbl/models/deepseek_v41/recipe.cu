@@ -45,7 +45,10 @@ class DsRecipe final : public Recipe {
     void pf_layer_end(stbl_model *m, PfState &p, int il) override;
     void pf_final(stbl_model *m, PfState &p, int j) override;
     void pf_end(stbl_model *m, PfState &p, bool ok) override;
-    bool pf_split() const override { return true; }  // cluster support: prefill_cluster.cu
+    // cluster support: prefill_cluster.cu. Off with STBL_DS_ABLATE (ds_ablate_load): the worker would compute its rows' attention
+    // and shared expert without the edit
+    bool pf_split() const override { return !ablate_on; }
+    bool ablate_on = false;
     size_t pf_split_export(stbl_model *m, PfState &p, int il, int n, uint8_t *dst, int *f32) override;
     size_t pf_split_load(stbl_model *m, PfState &p, int il, const uint8_t *src, int n) override;
     void pf_split_input(stbl_model *m, PfState &p, int il, int j0, int sn, const uint8_t *src, bool f32) override;
@@ -220,6 +223,7 @@ void DsRecipe::shared_ffn(stbl_model *m, int il, const float *x, int n) {
         stbl_swiglu(m->moe_mid, m->moe_g, m->moe_u, 1.f, c.swiglu_limit, n * c.inter, m->st);
         gemv_n(m, l.sh_w2, m->moe_out, m->moe_mid, n, true);
     }
+    ds_ablate(m, il, 1, m->moe_out, n);  // STBL_DS_ABLATE (off: nothing); before the routed experts' sum adds to moe_out
 }
 
 void DsRecipe::back(stbl_model *m, int il, int n) {

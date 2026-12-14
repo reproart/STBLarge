@@ -239,6 +239,7 @@ void attention(stbl_model *m, int il, const float *x, float *out, int n, int par
         }
         wo_a_gemv(m, l, n);
         gemv_n(m, ds_of(l)->wo_b, out, ds_of(m)->low, n, true);
+        ds_ablate(m, il, 0, out, n);  // STBL_DS_ABLATE (off: nothing)
         return;
     }
     const float *comp_kv = ratio ? ds_of(m->L[owner_of(c, il)])->comp_kv : nullptr;

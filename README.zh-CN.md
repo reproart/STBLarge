@@ -87,6 +87,12 @@ python3 -m venv .venv && . .venv/bin/activate && pip install -e . && make -C stb
 stblarge run deepseek-ai/DeepSeek-V4.1-Flash-1017
 ```
 
+在运行时套用 [Lucid](https://github.com/fakerybakery/lucid) 的去拒答（abliteration）编辑，权重保持官方原样（[docs/ablate.md](docs/ablate.md)）：
+
+```bash
+stblarge run deepseek-ai/DeepSeek-V4.1-Flash-1017 --ablate abliteration-edit.npz
+```
+
 **[Hy4-flash](https://huggingface.co/tencent/Hy4-flash)**（下载 441 GB；转换只做一次，约 4 分钟；盘上一共要有约 776 GB 空闲）
 
 ```bash

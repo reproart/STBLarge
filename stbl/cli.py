@@ -544,14 +544,37 @@ class Prepare:
             p.wait()
 
 
+def ablate_args(ap):
+    """--ablate / --ablate-alpha: STBL_DS_ABLATE / STBL_DS_ABLATE_ALPHA (models/deepseek_v41/ablate.h), DeepSeek-V4.1-Flash only."""
+    ap.add_argument("--ablate", metavar="NPZ", help="DeepSeek-V4.1-Flash: a Lucid abliteration edit (.npz) applied at run time to the "
+                    "attention's and the shared expert's outputs; the weights stay as released (default: none)")
+    ap.add_argument("--ablate-alpha", type=float, metavar="A", help="multiplies every strength of --ablate (default 1)")
+
+
+def ablate_env(ap, a):
+    if a.ablate_alpha is not None and not a.ablate:
+        ap.error("--ablate-alpha without --ablate")
+    if a.ablate:
+        path = os.path.abspath(os.path.expanduser(a.ablate))
+        if not os.path.isfile(path):
+            ap.error(f"--ablate {a.ablate}: no such file")
+        if a.ablate_alpha is not None and not a.ablate_alpha >= 0:
+            ap.error("--ablate-alpha: a number of 0 or more")
+        os.environ["STBL_DS_ABLATE"] = path
+        if a.ablate_alpha is not None:
+            os.environ["STBL_DS_ABLATE_ALPHA"] = repr(a.ablate_alpha)
+
+
 def serve(argv):
     ap = argparse.ArgumentParser(prog="stblarge serve", add_help=False)
     ap.add_argument("model", nargs="?")
     ap.add_argument("--revision")
+    ablate_args(ap)
     a, rest = ap.parse_known_args(argv)
+    ablate_env(ap, a)
     import serve as srv
     if "-h" in rest or "--help" in rest:  # before resolve: no download, no load
-        print("usage: stblarge serve [MODEL] [--revision REV] [the serve.py options below]\n\n"
+        print("usage: stblarge serve [MODEL] [--revision REV] [--ablate NPZ [--ablate-alpha A]] [the serve.py options below]\n\n"
               "The model is found, fetched and converted after the port opens; until it is loaded every endpoint answers 503.\n"
               "HF_HUB_OFFLINE=1: nothing is downloaded. Copies not read this time (not makeable now, stale, being made by another\n"
               "stblarge, switched off) leave it running from the checkpoint's own weights, more slowly; it says why at the start,\n"
@@ -669,7 +692,9 @@ def chat(argv):
                     "the same as one call, and each piece adds a fixed part of a prefill pass (0: one call)")
     ap.add_argument("--lib", default=os.path.join(HERE, "libstbl.so"))
     ap.add_argument("--state-dir", default=os.path.expanduser("~/.cache/stblarge"))
+    ablate_args(ap)
     a = ap.parse_intermixed_args(argv)  # (the prompt's words may follow options: some 3.12 releases' parse_args refuse that)
+    ablate_env(ap, a)
     think = chat_cli.think_mode(level) if level is not None else "thinking" if a.thinking else "chat"
     if think is None:
         ap.error(f"--think={level}: on, off or an effort the model's chat format takes (e.g. low)")

@@ -87,6 +87,13 @@ python3 -m venv .venv && . .venv/bin/activate && pip install -e . && make -C stb
 stblarge run deepseek-ai/DeepSeek-V4.1-Flash-1017
 ```
 
+With a [Lucid](https://github.com/fakerybakery/lucid) abliteration edit applied at run time, the weights as released
+([docs/ablate.md](docs/ablate.md)):
+
+```bash
+stblarge run deepseek-ai/DeepSeek-V4.1-Flash-1017 --ablate abliteration-edit.npz
+```
+
 **[Hy4-flash](https://huggingface.co/tencent/Hy4-flash)** (441 GB download; the one-time conversion takes about 4 minutes; about 776 GB of free space in all)
 
 ```bash

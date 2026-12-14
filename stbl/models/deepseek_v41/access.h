@@ -7,3 +7,13 @@ inline DsState *ds_of(const stbl_model *m) { return static_cast<DsState *>(m->rs
 inline DsCfg *ds_of(const Cfg &c) { return static_cast<DsCfg *>(c.rc); }
 inline DsLayer *ds_of(const Layer &l) { return static_cast<DsLayer *>(l.rl); }
 inline DsLayer *ds_of(const Layer *l) { return static_cast<DsLayer *>(l->rl); }
+
+// STBL_DS_ABLATE (ablate.h): the edit on a writer's output y [n][dim] of main layer il, `which` 0 attn.wo_b, 1 the shared
+// expert's w2. Nothing when the edit is off, for a draft block, or where the layer's strength is 0.
+inline void ds_ablate(stbl_model *m, int il, int which, float *y, int n) {
+    const DsState *s = ds_of(m);
+    if (!s->abl_q || il < 0 || il >= (int)s->abl_attn.size()) return;
+    const float a = which ? s->abl_shexp[il] : s->abl_attn[il];
+    if (a == 0.f) return;
+    ds_ablate_rows(y, s->abl_q + (s->abl_per_layer ? (size_t)il * m->c.dim * s->abl_k : 0), s->abl_k, a, n, m->c.dim, m->st);
+}

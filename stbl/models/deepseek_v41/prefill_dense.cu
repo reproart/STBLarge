@@ -253,6 +253,7 @@ void DsRecipe::pf_front(stbl_model *m, PfState &p, int il, int j0, int sn, int n
                         (int)qd / ds_of(c)->o_groups, sn, 1, ds_of(c)->o_rank, m->st);
     pf_mark(m, p, 16);
     pf_linear(m, p, ds_of(l)->wo_b, p.sub_out, d.low, sn, true);
+    ds_ablate(m, il, 0, p.sub_out, sn);  // STBL_DS_ABLATE (off: nothing)
     pf_mark(m, p, 17);
     // the FFN input
     stbl_hc_post_n(d.res, p.sub_out, d.h, d.post, d.comb, c.hc, c.dim, sn, m->st);
@@ -281,6 +282,7 @@ void DsRecipe::pf_shared(stbl_model *m, PfState &p, int il, int j0, int sn) {
     pf_linear(m, p, l.sh_w3, d.moe_u_s, xq, sn, true, true);
     stbl_swiglu(d.moe_mid_s, d.moe_g_s, d.moe_u_s, 1.f, c.swiglu_limit, sn * c.inter, m->st);
     pf_linear(m, p, l.sh_w2, p.shared + (size_t)j0 * c.dim, d.moe_mid_s, sn, true);
+    ds_ablate(m, il, 1, p.shared + (size_t)j0 * c.dim, sn);  // STBL_DS_ABLATE (off: nothing)
     pf_mark(m, p, 10);
 }
 

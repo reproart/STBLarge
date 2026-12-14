@@ -720,6 +720,34 @@ class Stopper:
         return None
 
 
+def ablate_check(ckpt):
+    """STBL_DS_ABLATE (models/deepseek_v41/ablate.h) edits DeepSeek-V4.1 only: another model stops here with the reason, rather
+    than run unedited while the edit was asked for."""
+    if not os.environ.get("STBL_DS_ABLATE"):
+        return
+    try:
+        with open(os.path.join(ckpt, "config.json")) as f:
+            arch = (json.load(f).get("architectures") or [""])[0]
+    except (OSError, ValueError) as e:
+        raise RuntimeError(f"STBL_DS_ABLATE: cannot read the model's config.json ({e})")
+    if arch != "DeepseekV41ForCausalLM":
+        raise RuntimeError(f"STBL_DS_ABLATE: the edit applies to DeepSeek-V4.1-Flash (DeepseekV41ForCausalLM), not to {arch or 'this model'}; "
+                           "unset STBL_DS_ABLATE (or leave out --ablate)")
+    if not os.path.isfile(os.environ["STBL_DS_ABLATE"]):
+        raise RuntimeError(f"STBL_DS_ABLATE={os.environ['STBL_DS_ABLATE']}: no such file")
+
+
+def ablate_identity():
+    """With STBL_DS_ABLATE, the edit's bytes and alpha go into the engine's identity (Engine.lib_md5), which keys the prefix
+    snapshots on disk and the saved sessions: a state computed without the edit, or with another, is not reused with it. Without
+    the edit: nothing, so the identity stays that of the build alone."""
+    path = os.environ.get("STBL_DS_ABLATE")
+    if not path:
+        return b""
+    with open(path, "rb") as f:
+        return b"STBL_DS_ABLATE " + f.read() + b" alpha " + os.environ.get("STBL_DS_ABLATE_ALPHA", "1").encode()
+
+
 class Engine:
     def __init__(self, a):
         self.E, self.tok = model_registry.Format(CKPT), Tok(CKPT)  # the model's chat format
@@ -727,7 +755,8 @@ class Engine:
         self.ckpt_path = CKPT  # the model a saved session (session_files.py) belongs to
         self.eos, self.eos_ids = self.tok.eos_token_id, self.tok.eos_ids  # closes a cut turn; any of them ends a generation
         os.environ.setdefault("STBL_DSPARK", "1")
-        self.lib_md5 = hashlib.md5(open(a.lib, "rb").read()).hexdigest()
+        ablate_check(CKPT)
+        self.lib_md5 = hashlib.md5(open(a.lib, "rb").read() + ablate_identity()).hexdigest()
         lib = self.lib = ctypes.CDLL(a.lib)
         V, I, P, U64 = ctypes.c_void_p, ctypes.c_int, ctypes.POINTER, ctypes.c_uint64
         sig = {"stbl_open": ([ctypes.c_char_p, I, I, ctypes.c_char_p, I], V), "stbl_vocab": ([V], I),
