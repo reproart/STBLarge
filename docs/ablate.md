@@ -11,6 +11,10 @@ stblarge run deepseek-ai/DeepSeek-V4.1-Flash-1017 --ablate ~/edits/ds41/ablitera
 stblarge serve deepseek-ai/DeepSeek-V4.1-Flash-1017 --ablate ~/edits/ds41/abliteration-edit.npz
 ```
 
+**An edit belongs to the weights it was made from.** The published edit above was made from 1017. DeepSeek-V4.1-Flash-1214
+has the same shapes, so that edit loads on it without an error, but its directions were found in 1017's activations and
+nothing says how they act on 1214's: use an edit made from 1214.
+
 `--ablate-alpha A` multiplies every strength of the edit (default 1, as published). The options set `STBL_DS_ABLATE` and
 `STBL_DS_ABLATE_ALPHA`, which the engine reads when it loads.
 

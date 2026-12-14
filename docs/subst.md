@@ -1,4 +1,4 @@
-# Cache-aware routing (DeepSeek-V4.1-Flash-1017; opt-in, changes the output)
+# Cache-aware routing (DeepSeek-V4.1-Flash-1017 and -1214; opt-in, changes the output)
 
 `--subst D` lets the engine choose experts with its expert cache in view. A position may take its experts from the router's
 top D instead of its top 6, so that fewer experts are read from the drive. The weights are not changed.

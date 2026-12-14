@@ -87,8 +87,18 @@ python3 -m venv .venv && . .venv/bin/activate && pip install -e . && make -C stb
 stblarge run deepseek-ai/DeepSeek-V4.1-Flash-1017
 ```
 
+**[DeepSeek-V4.1-Flash-1214](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214)** (510 GB download), pinned at revision
+`8108c1f477ea07125394e8be834696f6f9b13cfe`: the same architecture as 1017 (the same config.json, inference code, tokenizer
+and tensor names, types and shapes; new weight values, and an encoding.py that keeps control tokens in user text as text).
+It runs on the same engine with no change; the measurements in this README were made with 1017. Keep it in a directory of
+its own: saved sessions and prefix snapshots belong to a checkpoint's path.
+
+```bash
+stblarge run deepseek-ai/DeepSeek-V4.1-Flash-1214
+```
+
 With a [Lucid](https://github.com/fakerybakery/lucid) abliteration edit applied at run time, the weights as released
-([docs/ablate.md](docs/ablate.md)):
+([docs/ablate.md](docs/ablate.md)); an edit is made for one checkpoint's weights (the published one: 1017):
 
 ```bash
 stblarge run deepseek-ai/DeepSeek-V4.1-Flash-1017 --ablate abliteration-edit.npz
