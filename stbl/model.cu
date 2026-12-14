@@ -137,6 +137,9 @@
 // drafts from a 7-position block (6 noise tokens; the head was trained on 5) and may give up to 7 drafts (ids / conf need
 // room for 7); on code, drafts 6 and 7 are right 0.82 and 0.76 of the time given those before
 // (measured 2026-11-10). Other rounds keep the 5-position block, whose first drafts do better on prose.
+// STBL_SUBST=D (default off; DeepSeek-V4.1; docs/subst.md, core/route_subst.h): cache-aware routing, NOT the model's: a position
+// may take its experts from the router's top D so that fewer are read (STBL_SUBST_IN 1 prefill / 2 decode / 3 both,
+// STBL_SUBST_READ, STBL_SUBST_KEEP, STBL_SUBST_PF_MAX). Totals at close.
 // STBL_DS_NOWAIT=mask (default 7: every block; 0: off; bit b: draft block b + 1; STBL_URING, experts in the cache): in a 5-position draft, a draft
 // expert of a masked block that was not in the expert cache when the draft began is left out (its products count as zero, the
 // routing weights unchanged) and read in the background class (pf_bg) instead of waited for; whether an expert counts is
@@ -259,6 +262,7 @@ struct PfAlloc;
 
 namespace {
 #include "core/router.h"
+#include "core/route_subst.h"  // STBL_SUBST
 #include "core/expert_store.h"
 #include "core/memguard.h"
 #include "core/engine_types.h"

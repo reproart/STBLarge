@@ -93,6 +93,12 @@ stblarge run deepseek-ai/DeepSeek-V4.1-Flash-1017
 stblarge run deepseek-ai/DeepSeek-V4.1-Flash-1017 --ablate abliteration-edit.npz
 ```
 
+以模型的精确输出为代价、减少专家读取以提速：按缓存选择专家，需手动开启（[docs/subst.md](docs/subst.md)）：
+
+```bash
+stblarge run deepseek-ai/DeepSeek-V4.1-Flash-1017 --subst 16
+```
+
 **[Hy4-flash](https://huggingface.co/tencent/Hy4-flash)**（下载 441 GB；转换只做一次，约 4 分钟；盘上一共要有约 776 GB 空闲）
 
 ```bash

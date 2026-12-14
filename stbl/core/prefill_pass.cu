@@ -238,11 +238,42 @@ int pf_pass(stbl_model *m, PfState &p, const int *tokens, int n, float *logits_o
                     std::copy(o.begin(), o.end(), tops.begin() + (size_t)j * K);
                 });
             }
+            // STBL_SUBST bit 0 (core/route_subst.h; off by default, not the model's routing): this pass's rows with the cache
+            // in view. Free, as queue_read sees it: cached, already pooled (read ahead), or the worker's in a split pass.
+            if ((m->subst.where & 1) && m->subst.depth > K && (m->subst.pf_max <= 0 || n <= m->subst.pf_max)) {
+                const int D = std::min(m->subst.depth, E);
+                auto bias_of = [&](int j) -> const std::vector<float> & { return (bvl && p.vl_mask[j]) ? *bvl : L.bias_h; };
+                if (tops.empty()) {
+                    tops.resize((size_t)n * K);
+                    for (int j = 0; j < n; j++) {
+                        const std::vector<int> o = route_topk(c.router, p.scores_h + (size_t)j * E, bias_of(j), E, K);
+                        std::copy(o.begin(), o.end(), tops.begin() + (size_t)j * K);
+                    }
+                }
+                std::vector<int> cand((size_t)n * D);
+                auto cand_of = [&](int j) {
+                    const std::vector<int> o = top_k(p.scores_h + (size_t)j * E, bias_of(j), E, D);
+                    std::copy(o.begin(), o.end(), cand.begin() + (size_t)j * D);
+                };
+                if (p.par > 1 && n >= 256) pf_par(p.par, n, cand_of);
+                else
+                    for (int j = 0; j < n; j++) cand_of(j);
+                std::vector<char> ok(E, 0);
+                for (int e = 0; e < E; e++) {
+                    const uint64_t key = (uint64_t)il << 32 | (uint32_t)e;
+                    ok[e] = pooled.count(key) || m->ec.where.count(key) || (pf_remote && cl_owns(m, il, e));
+                }
+                auto key = [&](int j, int e) { return p.scores_h[(size_t)j * E + e] + bias_of(j)[e]; };
+                auto rank = [&](int j, int *r) {
+                    if (c.router.rank_rule == RankRule::kTorchSorted) torch_topk_order(r, p.scores_h + (size_t)j * E, bias_of(j).data(), K);
+                };
+                subst_rows(tops.data(), cand.data(), n, K, D, E, ok.data(), m->subst, key, rank, m->subst_st[0]);
+            }
             for (int j = 0; j < n; j++) {
                 const float *sc = p.scores_h + (size_t)j * E;
                 const std::vector<float> &bh = (bvl && p.vl_mask[j]) ? *bvl : L.bias_h;
-                const std::vector<int> order = p.par > 1 && n >= 256 ? std::vector<int>(tops.begin() + (size_t)j * K, tops.begin() + (size_t)(j + 1) * K)
-                                                         : route_topk(c.router, sc, bh, E, K);
+                const std::vector<int> order = !tops.empty() ? std::vector<int>(tops.begin() + (size_t)j * K, tops.begin() + (size_t)(j + 1) * K)
+                                                             : route_topk(c.router, sc, bh, E, K);
                 if (j >= n - p.keep)
                     for (int e : order) keep_cur[e] = 1;
                 const float sum = route_sum(c.router, sc, order.data(), K);

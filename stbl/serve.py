@@ -748,6 +748,19 @@ def ablate_identity():
         return b"STBL_DS_ABLATE " + f.read() + b" alpha " + os.environ.get("STBL_DS_ABLATE_ALPHA", "1").encode()
 
 
+SUBST_VARS = ("STBL_SUBST", "STBL_SUBST_IN", "STBL_SUBST_READ", "STBL_SUBST_KEEP", "STBL_SUBST_PF_MAX")
+
+
+def subst_identity():
+    """With STBL_SUBST on (core/route_subst.h), its settings go into the engine's identity (Engine.lib_md5) as the edit's do
+    (ablate_identity): a state prefilled with the model's own routing is not reused with cache-aware routing, nor the other
+    way. Off (unset, empty or 0): nothing."""
+    v = os.environ.get("STBL_SUBST", "")
+    if not v.strip() or v.strip() == "0":
+        return b""
+    return b"STBL_SUBST " + " ".join(f"{k}={os.environ.get(k, '')}" for k in SUBST_VARS).encode()
+
+
 class Engine:
     def __init__(self, a):
         self.E, self.tok = model_registry.Format(CKPT), Tok(CKPT)  # the model's chat format
@@ -756,7 +769,7 @@ class Engine:
         self.eos, self.eos_ids = self.tok.eos_token_id, self.tok.eos_ids  # closes a cut turn; any of them ends a generation
         os.environ.setdefault("STBL_DSPARK", "1")
         ablate_check(CKPT)
-        self.lib_md5 = hashlib.md5(open(a.lib, "rb").read() + ablate_identity()).hexdigest()
+        self.lib_md5 = hashlib.md5(open(a.lib, "rb").read() + ablate_identity() + subst_identity()).hexdigest()
         lib = self.lib = ctypes.CDLL(a.lib)
         V, I, P, U64 = ctypes.c_void_p, ctypes.c_int, ctypes.POINTER, ctypes.c_uint64
         sig = {"stbl_open": ([ctypes.c_char_p, I, I, ctypes.c_char_p, I], V), "stbl_vocab": ([V], I),

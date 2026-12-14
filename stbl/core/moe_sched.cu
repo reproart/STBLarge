@@ -49,6 +49,33 @@ void route_scores(const RouterSpec &r, float *s, int n, cudaStream_t st) {
     }
 }
 
+// STBL_SUBST bit 1 (core/route_subst.h; off by default, not the model's routing): a decode forward's rows order [n][K] with
+// the cache in view. Free: resident (cached or being read into the cache, in the nursery, a cluster peer's), looked up under
+// pf_mu as the prefetches change the map. The experts taken stay routed experts of this forward, so moe() treats them as it
+// treats the model's (touched, pinned, read when a slot went meanwhile).
+void subst_decode(stbl_model *m, int il, int n, const std::vector<float> &sc, std::vector<std::vector<int>> &order) {
+    const Cfg &c = m->c;
+    const int E = c.experts, K = c.topk, D = std::min(m->subst.depth, E);
+    const std::vector<float> &bh = m->L[il].bias_h;
+    std::vector<int> rows((size_t)n * K), cand((size_t)n * D);
+    for (int j = 0; j < n; j++) {
+        std::copy(order[j].begin(), order[j].end(), rows.begin() + (size_t)j * K);
+        const std::vector<int> t = top_k(sc.data() + (size_t)j * E, bh, E, D);
+        std::copy(t.begin(), t.end(), cand.begin() + (size_t)j * D);
+    }
+    std::vector<char> ok(E, 0);
+    {
+        std::lock_guard<std::mutex> lk(m->pf_mu);
+        for (int e = 0; e < E; e++) ok[e] = resident(m, (uint64_t)il << 32 | (uint32_t)e);
+    }
+    auto key = [&](int j, int e) { return sc[(size_t)j * E + e] + bh[e]; };
+    auto rank = [&](int j, int *r) {
+        if (c.router.rank_rule == RankRule::kTorchSorted) torch_topk_order(r, sc.data() + (size_t)j * E, bh.data(), K);
+    };
+    subst_rows(rows.data(), cand.data(), n, K, D, E, ok.data(), m->subst, key, rank, m->subst_st[1]);
+    for (int j = 0; j < n; j++) std::copy(rows.begin() + (size_t)j * K, rows.begin() + (size_t)(j + 1) * K, order[j].begin());
+}
+
 // route_scores written to h (host-mapped pinned memory, read by the host after an event behind the launch).
 void route_scores_to(const RouterSpec &r, float *h, const float *s, int n, cudaStream_t st) {
     switch (r.fn) {
@@ -319,8 +346,9 @@ void moe(stbl_model *m, int il, const float *x, float *out, int n) {
     std::vector<std::vector<int>> order(n);
     std::vector<float> sum(n, 0.f);
     std::vector<int> routed_all;  // distinct experts of all positions, by position then rank
+    for (int j = 0; j < n; j++) order[j] = route_topk(c.router, sc.data() + (size_t)j * E, l.bias_h, E, K);
+    if ((m->subst.where & 2) && m->subst.depth > K) subst_decode(m, il, n, sc, order);  // STBL_SUBST (off: nothing)
     for (int j = 0; j < n; j++) {
-        order[j] = route_topk(c.router, sc.data() + (size_t)j * E, l.bias_h, E, K);
         sum[j] = route_sum(c.router, sc.data() + (size_t)j * E, order[j].data(), K);
         for (int e : order[j])
             if (std::find(routed_all.begin(), routed_all.end(), e) == routed_all.end()) routed_all.push_back(e);

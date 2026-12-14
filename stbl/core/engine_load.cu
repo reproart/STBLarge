@@ -487,6 +487,28 @@ void load(stbl_model *m, const char *path, int ctx, int slots) {
     if (const char *de = getenv("STBL_DRAFT_EXT"); de && de[0]) m->draft_ext = atoi(de) != 0;
     if (const char *v = getenv("STBL_DS_NOWAIT"); v && v[0]) m->nowait = atoi(v) & 7;
     if (const char *v = getenv("STBL_DS_NOWAIT_K"); v && v[0]) m->nowait_k = std::max(0, atoi(v));
+    if (const char *v = getenv("STBL_SUBST"); v && v[0]) {  // cache-aware routing (core/route_subst.h; off by default)
+        SubstSpec &sp = m->subst;
+        sp.depth = std::max(0, atoi(v));
+        if (const char *w = getenv("STBL_SUBST_IN"); w && w[0]) sp.where = atoi(w) & 3;
+        if (const char *w = getenv("STBL_SUBST_READ"); w && w[0]) sp.read_min = std::max(0, atoi(w));
+        if (const char *w = getenv("STBL_SUBST_KEEP"); w && w[0]) sp.keep = std::max(0, atoi(w));
+        if (const char *w = getenv("STBL_SUBST_PF_MAX"); w && w[0]) sp.pf_max = std::max(0, atoi(w));
+        if (sp.depth && strcmp(m->recipe->name(), "deepseek_v41") != 0)
+            throw std::runtime_error(std::string("STBL_SUBST: DeepSeek-V4.1 only (this model: ") + m->recipe->name() + ")");
+        if (sp.depth && sp.depth <= c.topk)
+            throw std::runtime_error("STBL_SUBST=" + std::to_string(sp.depth) + ": the candidates per position must be more than the " +
+                                     "top k (" + std::to_string(c.topk) + "); 0 turns it off");
+        if (sp.depth && sp.keep >= c.topk)
+            throw std::runtime_error("STBL_SUBST_KEEP=" + std::to_string(sp.keep) + ": keeps every rank, nothing could be replaced");
+        if (sp.depth && !sp.where) throw std::runtime_error("STBL_SUBST_IN=0: neither the prefill (1) nor decoding (2)");
+        if (sp.depth)
+            fprintf(stderr, "stbl: STBL_SUBST=%d: cache-aware routing in the %s (not the model's routing): an expert to be read is "
+                    "replaced by the best free one of the router's top %d; read anyway when routed by %s, ranks below %d kept, prefill "
+                    "passes up to %s positions\n", sp.depth, sp.where == 3 ? "prefill and decoding" : sp.where == 1 ? "prefill" : "decoding",
+                    std::min(sp.depth, c.experts), sp.read_min ? (std::to_string(sp.read_min) + "+ positions").c_str() : "no count",
+                    sp.keep, sp.pf_max ? std::to_string(sp.pf_max).c_str() : "any");
+    }
     if (const char *dx = getenv("STBL_DRAFT_EXT_LOG"); dx && dx[0] && !(m->draft_ext_log = fopen(dx, "wb")))
         throw std::runtime_error("cannot open STBL_DRAFT_EXT_LOG");
     if (m->draft_alt || m->draft_topk || m->draft_ext_log || m->dsguess > 0 || m->costlog) m->draft_lazy = false;  // they read every draft

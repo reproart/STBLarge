@@ -94,6 +94,13 @@ With a [Lucid](https://github.com/fakerybakery/lucid) abliteration edit applied 
 stblarge run deepseek-ai/DeepSeek-V4.1-Flash-1017 --ablate abliteration-edit.npz
 ```
 
+Faster with fewer expert reads, at the cost of the model's exact output: cache-aware routing, opt-in
+([docs/subst.md](docs/subst.md)):
+
+```bash
+stblarge run deepseek-ai/DeepSeek-V4.1-Flash-1017 --subst 16
+```
+
 **[Hy4-flash](https://huggingface.co/tencent/Hy4-flash)** (441 GB download; the one-time conversion takes about 4 minutes; about 776 GB of free space in all)
 
 ```bash

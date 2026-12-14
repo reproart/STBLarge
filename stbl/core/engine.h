@@ -126,6 +126,10 @@ struct stbl_model {
     int *wave_eq = nullptr;  // pinned
     cudaEvent_t wave_ev = nullptr;
     uint64_t wave_st[8] = {};
+    // STBL_SUBST (core/route_subst.h; off by default, not the model's routing): its settings, and its totals [0] prefill passes,
+    // [1] decode forwards
+    SubstSpec subst;
+    SubstCount subst_st[2];
     uint64_t sp_pf[3] = {};  // guesses on time, late, issued reads
     int spec_min = 1;        // STBL_SPEC_MIN
     float spec_wait = 0.f;   // STBL_SPEC_WAIT

@@ -375,6 +375,16 @@ void stbl_close(stbl_model *m) {
                 m->dcal->labels, m->dcal->w1, m->dcal->w2, m->dcal->p1, m->dcal->p2, 1 / (1 + exp(-m->dcal->w1)),
                 1 / (1 + exp(-(m->dcal->w1 + 2 * m->dcal->w2))), 1 / (1 + exp(-(m->dcal->w1 + 4 * m->dcal->w2))));
     if (m && m->drafter) m->drafter->close(m);  // its counters (DSpark: STBL_DS_NOWAIT's)
+    if (m && m->subst.depth)  // STBL_SUBST
+        for (int k = 0; k < 2; k++) {
+            const SubstCount &t = m->subst_st[k];
+            if (!t.calls) continue;
+            fprintf(stderr, "stbl: STBL_SUBST %s: %llu %s, %llu routed pairs, %llu replaced (%.1f%%); experts to read %llu -> %llu "
+                    "(%.1f%% fewer)\n", k ? "decode" : "prefill", (unsigned long long)t.calls, k ? "forwards" : "passes",
+                    (unsigned long long)t.pairs, (unsigned long long)t.swapped, 100.0 * t.swapped / std::max<uint64_t>(1, t.pairs),
+                    (unsigned long long)t.need0, (unsigned long long)t.need1,
+                    t.need0 ? 100.0 * (double)(t.need0 - t.need1) / (double)t.need0 : 0.0);
+        }
     if (m && m->leaf) stbl_leaf_close(m->leaf), stbl_leaf_free(m->leaf), m->leaf = nullptr;  // core/leaf.h
     if (m && m->spec_pf && m->spec_wait > 0) fprintf(stderr, "stbl: spec wait threshold %.2f ms\n", m->spec_wait);
     if (m && m->spec_pf)
