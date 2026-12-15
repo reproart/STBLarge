@@ -98,7 +98,8 @@ stblarge run deepseek-ai/DeepSeek-V4.1-Flash-1214
 ```
 
 With a [Lucid](https://github.com/fakerybakery/lucid) abliteration edit applied at run time, the weights as released
-([docs/ablate.md](docs/ablate.md)); an edit is made for one checkpoint's weights (the published one: 1017):
+([docs/ablate.md](docs/ablate.md)); an edit is made from one checkpoint's weights, and 1017 and 1214 each have theirs (the
+engine checks that they match):
 
 ```bash
 stblarge run deepseek-ai/DeepSeek-V4.1-Flash-1017 --ablate abliteration-edit.npz

@@ -8,7 +8,9 @@ into a small program (skipped, and said, when g++ is missing), and given edit fi
     C order as numpy has them;
   * what it refuses, each with its reason: a compressed .npz, a routed-expert strength, post-norm gains, a basis that is not
     orthonormal, another width or layer count, a rank above 8, a file without Q.
-serve.ablate_check: on with DeepSeek-V4.1's config.json, refused with another architecture or a missing file.
+serve.ablate_check: on with DeepSeek-V4.1's config.json, refused with another architecture or a missing file; serve.ablate_match
+on stand-in checkpoints: a published edit refused on another known release, any edit on one with an edit baked in, unknown ones
+pass, STBL_DS_ABLATE_ANY=1 lets all pass; serve.ckpt_print reads the tensor through the index.
 serve.ablate_identity: empty without the edit (the engine's identity stays the build's), another with each edit and alpha (so
 prefix snapshots and saved sessions are not shared between them). cli.ablate_env:
 --ablate sets STBL_DS_ABLATE (an absolute path) and --ablate-alpha STBL_DS_ABLATE_ALPHA; --ablate-alpha alone, a missing file
@@ -116,6 +118,14 @@ def test_reader():
     np.savez(p, Q=q, scales=np.stack([s[:, 1], s[:, 0], np.zeros(L, np.float32)], 1), comps=np.array(["mlp", "attn", "exp"]))
     r = run(exe, p)
     check("comps maps the columns (mlp, attn, a zero exp)", "refused" not in r and np.allclose(r["attn"], s[:, 0]) and np.allclose(r["shexp"], s[:, 1]), r)
+    # the 1214 edit's layout: comps (attn, mlp), the families its directions came from, a flat strength
+    p = os.path.join(TMP, "lucid1214.npz")
+    flat = np.full((L, 2), 1.6, np.float32)
+    np.savez(p, Q=np.asfortranarray(q), scales=flat, comps=np.array(["attn", "mlp"]), families=np.array(["chat", "think"]),
+             params=np.array('{"k": 2, "attn_max": 1.6}'), trial=np.array(4))
+    r = run(exe, p)
+    check("the 1214 edit's layout (comps attn / mlp, families) read", "refused" not in r and np.allclose(r["attn"], 1.6)
+          and np.allclose(r["shexp"], 1.6) and np.allclose(np.array(r["q"]).reshape(D, K), q, atol=1e-7), r)
     # refusals
     refusals = {
         "compressed": (lambda p: np.savez_compressed(p, Q=q, scales=s), "compressed"),
@@ -151,7 +161,7 @@ def test_python():
     edit = os.path.join(TMP, "lucid.npz")
     if not os.path.exists(edit):
         np.savez(edit, Q=np.zeros((D, K), np.float32), scales=np.zeros((L, 2), np.float32))
-    saved = {k: os.environ.pop(k, None) for k in ("STBL_DS_ABLATE", "STBL_DS_ABLATE_ALPHA")}
+    saved = {k: os.environ.pop(k, None) for k in ("STBL_DS_ABLATE", "STBL_DS_ABLATE_ALPHA", "STBL_DS_ABLATE_ANY")}
     try:
         serve.ablate_check(other)
         check("ablate_check: off, any model", True)
@@ -177,6 +187,7 @@ def test_python():
         os.environ["STBL_DS_ABLATE_ALPHA"] = "0.5"
         check("ablate_identity: the edit and alpha make another identity", one and serve.ablate_identity() not in (b"", one))
         os.environ.pop("STBL_DS_ABLATE"), os.environ.pop("STBL_DS_ABLATE_ALPHA")
+        test_match(serve, ds, edit)
         import argparse
         ap = argparse.ArgumentParser()
         cli.ablate_args(ap)
@@ -195,6 +206,68 @@ def test_python():
             os.environ.pop(k, None)
             if v is not None:
                 os.environ[k] = v
+
+
+def fake_ckpt(name, data):
+    """A checkpoint directory with DeepSeek's config.json, an index and one shard holding serve.PRINT_TENSOR's bytes."""
+    import struct
+    d = os.path.join(TMP, name)
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, "config.json"), "w") as f:
+        json.dump({"architectures": ["DeepseekV41ForCausalLM"]}, f)
+    with open(os.path.join(d, "model.safetensors.index.json"), "w") as f:
+        json.dump({"weight_map": {"layers.0.attn.wo_b.weight": "model-00001-of-00001.safetensors"}}, f)
+    head = json.dumps({"other": {"dtype": "U8", "shape": [8], "data_offsets": [0, 8]},
+                       "layers.0.attn.wo_b.weight": {"dtype": "F8_E4M3", "shape": [len(data)], "data_offsets": [8, 8 + len(data)]}}).encode()
+    with open(os.path.join(d, "model-00001-of-00001.safetensors"), "wb") as f:
+        f.write(struct.pack("<Q", len(head)) + head + b"\x00" * 8 + data)
+    return d
+
+
+def test_match(serve, plain, edit):
+    """serve.ablate_match: a published edit refused on another known checkpoint and any edit on one with an edit baked in; unknown
+    ones pass, STBL_DS_ABLATE_ANY=1 lets all pass; ckpt_print hashes the first 64 KiB of the tensor's data, None without an index."""
+    import hashlib
+    rng = np.random.default_rng(5)
+    a, b, c = (rng.integers(0, 256, 70000, dtype=np.uint8).tobytes() for _ in range(3))
+    A, B, C = fake_ckpt("ckA", a), fake_ckpt("ckB", b), fake_ckpt("ckC", c)
+    check("ckpt_print: the first 64 KiB of the tensor's data", serve.ckpt_print(A) == hashlib.sha256(a[:65536]).hexdigest()[:32])
+    check("ckpt_print: None without an index", serve.ckpt_print(plain) is None)
+    with open(edit, "rb") as f:
+        sha = hashlib.sha256(f.read()).hexdigest()
+    saved = dict(serve.ABLATE_EDITS), dict(serve.CKPT_PRINTS)
+    try:
+        serve.ABLATE_EDITS.clear(), serve.CKPT_PRINTS.clear()
+        serve.ABLATE_EDITS[sha] = ("someone/A-abliterated", "org/A")
+        serve.CKPT_PRINTS.update({serve.ckpt_print(A): ("org/A", False), serve.ckpt_print(B): ("org/B", False),
+                                  serve.ckpt_print(C): ("someone/A-abliterated", True)})
+        os.environ["STBL_DS_ABLATE"] = edit
+        for d, name, word in ((A, "the checkpoint it was made from", None), (plain, "an unknown checkpoint", None),
+                              (B, "another release", "was made from org/A"), (C, "a checkpoint with an edit baked in", "baked in")):
+            try:
+                serve.ablate_check(d)
+                check(f"ablate_match: {name} " + ("passes" if word is None else "refused"), word is None, "no error")
+            except RuntimeError as e:
+                check(f"ablate_match: {name} " + ("passes" if word is None else "refused"), word is not None and word in str(e), str(e))
+        os.environ["STBL_DS_ABLATE_ANY"] = "1"
+        try:
+            serve.ablate_check(B), serve.ablate_check(C)
+            check("ablate_match: STBL_DS_ABLATE_ANY=1 lets both pass", True)
+        except RuntimeError as e:
+            check("ablate_match: STBL_DS_ABLATE_ANY=1 lets both pass", False, str(e))
+        os.environ.pop("STBL_DS_ABLATE_ANY")
+        serve.ABLATE_EDITS.clear()
+        try:
+            serve.ablate_check(B)
+            check("ablate_match: an unknown edit passes on any checkpoint", True)
+        except RuntimeError as e:
+            check("ablate_match: an unknown edit passes on any checkpoint", False, str(e))
+    finally:
+        serve.ABLATE_EDITS.clear(), serve.CKPT_PRINTS.clear()
+        serve.ABLATE_EDITS.update(saved[0]), serve.CKPT_PRINTS.update(saved[1])
+        os.environ.pop("STBL_DS_ABLATE", None), os.environ.pop("STBL_DS_ABLATE_ANY", None)
+    check("the published edits and checkpoints are listed", len(serve.ABLATE_EDITS) == 2 and len(serve.CKPT_PRINTS) == 4
+          and {v[1] for v in serve.ABLATE_EDITS.values()} <= {v[0] for v in serve.CKPT_PRINTS.values()})
 
 
 def bf16(x):

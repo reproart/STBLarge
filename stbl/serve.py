@@ -735,6 +735,61 @@ def ablate_check(ckpt):
                            "unset STBL_DS_ABLATE (or leave out --ablate)")
     if not os.path.isfile(os.environ["STBL_DS_ABLATE"]):
         raise RuntimeError(f"STBL_DS_ABLATE={os.environ['STBL_DS_ABLATE']}: no such file")
+    ablate_match(ckpt, os.environ["STBL_DS_ABLATE"])
+
+
+# An edit is made from one checkpoint's weights; the engine reads any edit of the right shapes, so these tell the published
+# ones apart (docs/ablate.md). ABLATE_EDITS: sha256 of the .npz -> (where it is published, the checkpoint it was made from).
+# CKPT_PRINTS: ckpt_print -> (the checkpoint, whether an edit is baked into its weights already).
+ABLATE_EDITS = {
+    "83273cdbe06e65ad2852dd09e8d976a0e8ce3209788938add325989c20b63b02":
+        ("mrfakename/DeepSeek-V4.1-Flash-1017-abliterated", "deepseek-ai/DeepSeek-V4.1-Flash-1017"),
+    "a9260cd27c35e3a363bac0b279e8f56557155ae85b5ed17de37d3bd33b8e76f4":
+        ("mrfakename/DeepSeek-V4.1-Flash-1214-abliterated", "deepseek-ai/DeepSeek-V4.1-Flash-1214"),
+}
+CKPT_PRINTS = {
+    "cc280e15cc5dc588cc9082146a3cb1bc": ("deepseek-ai/DeepSeek-V4.1-Flash-1017", False),  # revisions 1bae0e1, 08c8657
+    "8425f0ba438b879b600e0e3338f8d9d4": ("deepseek-ai/DeepSeek-V4.1-Flash-1214", False),  # revision 8108c1f
+    "6f42f6cd48d28add29e2176b033c589c": ("mrfakename/DeepSeek-V4.1-Flash-1017-abliterated", True),  # revision 3243710
+    "3c44c805d1cb4cabc9b1b5c9cc58d574": ("mrfakename/DeepSeek-V4.1-Flash-1214-abliterated", True),  # revision 3c7192a
+}
+PRINT_TENSOR = "layers.0.attn.wo_b.weight"  # an edited writer: its bytes differ between releases and once an edit is baked in
+
+
+def ckpt_print(ckpt):
+    """The first 32 hex digits of the sha256 of the first 64 KiB of PRINT_TENSOR's data in the checkpoint (through its
+    model.safetensors.index.json); None when it cannot be read."""
+    try:
+        with open(os.path.join(ckpt, "model.safetensors.index.json")) as f:
+            shard = json.load(f)["weight_map"][PRINT_TENSOR]
+        with open(os.path.join(ckpt, shard), "rb") as f:
+            n = int.from_bytes(f.read(8), "little")
+            if not 0 < n < 1 << 30:
+                return None
+            a, b = json.loads(f.read(n))[PRINT_TENSOR]["data_offsets"]
+            f.seek(8 + n + a)
+            data = f.read(min(65536, b - a))
+        return hashlib.sha256(data).hexdigest()[:32] if data else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def ablate_match(ckpt, path):
+    """Refuses a published edit on a checkpoint it was not made from, and any edit on a checkpoint that has one baked in already
+    (the subspace would be removed twice), where both are known here. Unknown edits and checkpoints pass; STBL_DS_ABLATE_ANY=1
+    lets everything pass."""
+    if os.environ.get("STBL_DS_ABLATE_ANY") == "1":
+        return
+    with open(path, "rb") as f:
+        edit = ABLATE_EDITS.get(hashlib.sha256(f.read()).hexdigest())
+    have = CKPT_PRINTS.get(ckpt_print(ckpt))
+    if have and have[1]:
+        raise RuntimeError(f"STBL_DS_ABLATE: {ckpt} is {have[0]}, whose weights have an abliteration edit baked in already; another "
+                           "one would remove the subspace twice. Run it without --ablate, or give --ablate the original checkpoint "
+                           "(STBL_DS_ABLATE_ANY=1 applies it anyway)")
+    if edit and have and edit[1] != have[0]:
+        raise RuntimeError(f"STBL_DS_ABLATE: this edit ({edit[0]}) was made from {edit[1]}'s weights, and {ckpt} is {have[0]}. Use the "
+                           "edit made for this checkpoint (docs/ablate.md); STBL_DS_ABLATE_ANY=1 applies it anyway")
 
 
 def ablate_identity():

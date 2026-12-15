@@ -96,7 +96,7 @@ encoding.py 会把用户文本里的控制符当作普通文本）。同一个�
 stblarge run deepseek-ai/DeepSeek-V4.1-Flash-1214
 ```
 
-在运行时套用 [Lucid](https://github.com/fakerybakery/lucid) 的去拒答（abliteration）编辑，权重保持官方原样（[docs/ablate.md](docs/ablate.md)）；编辑只适用于它所针对的那个检查点的权重（已发布的是 1017）：
+在运行时套用 [Lucid](https://github.com/fakerybakery/lucid) 的去拒答（abliteration）编辑，权重保持官方原样（[docs/ablate.md](docs/ablate.md)）；编辑只适用于它所针对的那个检查点的权重，1017 和 1214 各有自己的编辑（引擎会检查二者是否匹配）：
 
 ```bash
 stblarge run deepseek-ai/DeepSeek-V4.1-Flash-1017 --ablate abliteration-edit.npz
